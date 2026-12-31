@@ -379,7 +379,7 @@
         var dataFile = "";
         var configFile = "";
 
-        var appVersion = "V1.3.0";
+        var appVersion = "V1.3.1";
 
         var REG_LIST_URL = "https://www.gso.org.sa/nb/notified-body-list";
 

@@ -1,33 +1,34 @@
 # GSO-Analyzer
 
-GSO Analyzer Pro V1.3.0 - a Windows HTA application for tracking GSO Notified
+GSO Analyzer Pro V1.3.1 - a Windows HTA application for tracking GSO Notified
 Body certificates (GCTS numbers), with a record manager, certificate scanner,
 and live register sync against gso.org.sa.
 
 ## Contents
 
-- `GSO-Analyzer_V1.3.0.hta` - the complete V1.3.0 application (single-file HTA)
+- `GSO-Analyzer_V1.3.1.hta` - the complete V1.3.1 application (single-file HTA)
 - `GSO-Visualizer.html` - browser-based visualization & analysis of `data.json` (see below)
-- `CHANGELOG.md` - full V1.3.0 changelog
-- `source-parts/` - the 7 source chunks (`GSO-Analyzer_V1.3.0_part01of07.md` ... `part07of07.md`)
+- `CHANGELOG.md` - full V1.3.1 changelog
+- `source-parts/` - the 7 source chunks (`GSO-Analyzer_V1.3.1_part01of07.md` ... `part07of07.md`)
 - `README-assembly.md` - how to reassemble the HTA from the source parts
 - `tests/test-engine.mjs` - engine tests (`node tests/test-engine.mjs [data.json]`)
 - `LICENSE` - MIT
 
 ## Running
 
-Double-click `GSO-Analyzer_V1.3.0.hta` in Windows (runs in the HTML Application
+Double-click `GSO-Analyzer_V1.3.1.hta` in Windows (runs in the HTML Application
 host). Keep it in the folder with your `data.json` / `config.json`; existing
 data is migrated automatically after a backup is taken.
 
-See `CHANGELOG.md` for what changed in V1.3.0: register sync, data model v2
-(per-scope statuses, ISO-2 countries, previous-name tags), color-coded scope
-statuses, shortname cleanup, plus the V1.2.1 bugfix list.
+See `CHANGELOG.md` for what changed in V1.3.0 and V1.3.1: register sync, data
+model v2 (per-scope statuses, ISO-2 countries, previous-name tags), color-coded
+scope statuses, shortname cleanup, the V1.3.1 GCTS timeline heartbeat, plus the
+V1.2.1 bugfix list.
 
 ## GSO Visualizer (browser)
 
 `GSO-Visualizer.html` is a single-file, dependency-light web app (ECharts via CDN)
-that reads the `data.json` exported by GSO Analyzer V1.3.0 and renders market
+that reads the `data.json` exported by GSO Analyzer V1.3.1 and renders market
 analytics in any browser. Data stays local - nothing is uploaded.
 
 - Open `GSO-Visualizer.html`, then drag & drop (or pick) your `data.json`.

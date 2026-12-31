@@ -1,5 +1,17 @@
 # GSO Analyzer Pro — Changelog
 
+## V1.3.1
+
+### GCTS timeline
+
+- A converged scan now always records a dated timeline entry for the scanned NB:
+  if the highest valid GCTS number is unchanged, the entry is written with the
+  current value (difference "0"). Multiple scans on one day collapse into a
+  single entry per date (timeline rows are keyed by date).
+- A timeline row therefore always reflects a real measurement: NBs skipped
+  because no scope is active, and scans aborted by network errors, still get
+  no entry.
+
 ## V1.3.0
 
 ### Register Sync (new)
@@ -42,16 +54,6 @@
 - NBs with **no active scope** (nothing set to "notified") are shown muted and are
   **excluded from GCTS scans** until at least one scope becomes active again;
   skipped IDs are logged. The scannable count is shown next to the record count.
-
-### GCTS timeline
-
-- A converged scan now always records a dated timeline entry for the scanned NB:
-  if the highest valid GCTS number is unchanged, the entry is written with the
-  current value (difference "0"). Multiple scans on one day collapse into a
-  single entry per date (timeline rows are keyed by date).
-- A timeline row therefore always reflects a real measurement: NBs skipped
-  because no scope is active, and scans aborted by network errors, still get
-  no entry.
 
 ### Shortnames
 

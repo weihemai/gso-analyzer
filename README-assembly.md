@@ -23,13 +23,13 @@ Get-ChildItem GSO-Analyzer_V1.3.0_part*of07.md |
 ```
 
 This concatenates the parts in order and strips all the `=== END OF PART … ===`
-marker lines. The result must be `GSO-Analyzer_V1.3.0.hta`, ~105 KB, ~3,321 lines long,
+marker lines. The result must be `GSO-Analyzer_V1.3.0.hta`, ~126 KB, ~3,917 lines long,
 ending with `</html>`.
 
 Sanity check:
 
 ```powershell
-(Get-Item GSO-Analyzer_V1.3.0.hta).Length           # expect ~105 KB
+(Get-Item GSO-Analyzer_V1.3.0.hta).Length           # expect ~126 KB
 Select-String GSO-Analyzer_V1.3.0.hta "END OF PART" # expect NO matches
 Select-String GSO-Analyzer_V1.3.0.hta "GSO Analyzer Pro V1.3.0"
 ```

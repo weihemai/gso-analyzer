@@ -2616,7 +2616,15 @@
 
                     saveData();
                 } else {
-                    log("No change for " + s.id + " (" + s.min + ")", "info");
+                    addTimelineEntry(nb, getDateStamp(), s.min);
+
+                    log(
+                        "No change for " + s.id +
+                        " (" + s.min + ") - timeline entry recorded for " + getDateStamp(),
+                        "info"
+                    );
+
+                    saveData();
                 }
 
                 renderTable();

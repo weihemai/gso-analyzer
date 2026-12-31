@@ -118,7 +118,7 @@
 
         .tableContainer {
             overflow-y: auto;
-            overflow-x: hidden;
+            overflow-x: auto;
             border: 1px solid #cfd8e3;
             position: absolute;
             top: 0;
@@ -487,8 +487,24 @@
             step: 2000,
             threshold: 1,
             verbose: true,
-            cleanupDone: false
+            cleanupDone: false,
+            proxy: "",
+            httpEngine: "auto",
+            columnWidths: {}
         };
+
+        var COLUMN_DEFS = [
+            { key: "id", def: 60, min: 40 },
+            { key: "nb_shortname", def: 120, min: 60 },
+            { key: "nb_fullname", def: 240, min: 80 },
+            { key: "nb_country", def: 45, min: 34 },
+            { key: "nb_affiliation", def: 110, min: 60 },
+            { key: "scopes", def: 175, min: 60 },
+            { key: "nb_status_agg", def: 95, min: 70 },
+            { key: "nb_number_gcts", def: 85, min: 60 }
+        ];
+
+        var colResizing = false;
 
         var groupKeysSorted = [];
 
@@ -505,6 +521,7 @@
 
         var isSyncing = false;
         var syncState = null;
+        var userProxyPreferred = false;
 
         var LOG_MAX_LINES = 500;
 
@@ -523,6 +540,8 @@
                 loadData();
                 maybeRunDataCleanup();
                 attachEditorHandlers();
+                setupColumnResize();
+                applyColumnWidths();
                 renderTable();
 
                 updateStatus("Ready");
@@ -614,41 +633,48 @@
             return fso.FileExists(path);
         }
 
-        function readTextFile(path) {
-            var stream = new ActiveXObject("ADODB.Stream");
-
-            stream.Type = 2;
-            stream.Charset = "utf-8";
-            stream.Open();
-            stream.LoadFromFile(path);
-
-            var txt = stream.ReadText(-1);
-
-            stream.Close();
-
-            return txt;
+        function zoneHint() {
+            return " If the .hta file was downloaded, open its file Properties and click Unblock, or move it to a plain local disk folder.";
         }
 
-        function backupFile(path) {
+        function finalizeTmpFile(tmp, path) {
             try {
-                fso.CopyFile(path, path + ".bak", true);
-            } catch (e) {
-            }
-        }
-
-        function backupDatedDataFile() {
-            try {
-                if (fileExists(dataFile)) {
-                    fso.CopyFile(dataFile, dataFile + ".bak-" + getDateStamp() + "-" + pad(new Date().getHours()) + pad(new Date().getMinutes()) + pad(new Date().getSeconds()), true);
+                if (fso.FileExists(path)) {
+                    backupFile(path);
+                    fso.DeleteFile(path, true);
                 }
+                fso.MoveFile(tmp, path);
             } catch (e) {
-                log("Dated backup failed: " + e.message, "warn");
+                if (fso.FileExists(tmp)) {
+                    try { fso.DeleteFile(tmp, true); } catch (e2) {
+                    }
+                }
+                throw e;
             }
         }
 
-        function writeTextFile(path, content) {
+        function writeTextFileFallback(path, content) {
             var tmp = path + ".tmp";
-            var stream = new ActiveXObject("ADODB.Stream");
+            var file = fso.CreateTextFile(tmp, true, true);
 
-            stream.Type = 2;
+            file.Write(String(content));
+            file.Close();
+            finalizeTmpFile(tmp, path);
+        }
+
+        function readTextFile(path) {
+            try {
+                var stream = new ActiveXObject("ADODB.Stream");
+                var head = new ActiveXObject("ADODB.Stream");
+
+                head.Type = 1;
+                head.Open();
+                head.LoadFromFile(path);
+                var bytes = head.Read(3);
+                head.Close();
+
+                stream.Type = 2;
+                stream.Charset = "utf-8";
+
+                if (bytes.length >= 2 && bytes.charCodeAt(0) === 255 && bytes.charCodeAt(1) === 254) {
 === END OF PART 01 — CONTINUES IN NEXT PART (this marker MUST be the last line of this chunk) ===

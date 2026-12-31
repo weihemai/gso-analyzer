@@ -1,3 +1,230 @@
+                writeTextFile(configFile, stringifyJson(config));
+                log("Saved config.json", "ok");
+            } catch (e) {
+                log("Failed to save config.json: " + e.message + zoneHint(), "err");
+            }
+        }
+
+        function loadData() {
+            try {
+                if (!fileExists(dataFile)) {
+                    log("data.json not found in app folder.", "warn");
+                    NBs = {};
+                    selectedId = "";
+                    clearForm();
+                    setSidebarEnabled(false);
+                    return;
+                }
+
+                var txt = readTextFile(dataFile);
+                var raw = parseJsonSafe(txt);
+                var clean = {};
+
+                for (var k in raw) {
+                    if (raw.hasOwnProperty(k)) {
+                        clean[k] = normalizeNB(k, raw[k]);
+                    }
+                }
+
+                NBs = clean;
+
+                log("Loaded data.json with " + countKeys(NBs) + " record(s) (schema v2).", "ok");
+
+                selectedId = "";
+                clearForm();
+                setSidebarEnabled(false);
+            } catch (e) {
+                NBs = {};
+                log("Failed to load data.json: " + e.message, "err");
+            }
+        }
+
+        function saveData() {
+            try {
+                writeTextFile(dataFile, stringifyJson(NBs));
+                updateStatus("Data saved");
+                log("Saved data.json", "ok");
+            } catch (e) {
+                log("Failed to save data.json: " + e.message + zoneHint(), "err");
+                alert("Failed to save data.json: " + e.message);
+            }
+        }
+
+        function isCorruptName(name) {
+            var n = String(name || "");
+            return trim(n) === "" || n.indexOf("********") >= 0;
+        }
+
+        function shortnameExists(name, excludeId) {
+            for (var id in NBs) {
+                if (NBs.hasOwnProperty(id) && id !== excludeId && NBs[id].nb_shortname === name) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function proposeShortnameCleanup() {
+            var proposals = [];
+            var ids = [];
+
+            for (var id in NBs) {
+                if (NBs.hasOwnProperty(id)) {
+                    ids.push(id);
+                }
+            }
+
+            ids.sort();
+
+            for (var i = 0; i < ids.length; i++) {
+                var nb = NBs[ids[i]];
+                var cur = nb.nb_shortname;
+                var fixed = cur;
+
+                if (/-KSA$/i.test(cur)) {
+                    fixed = cur.replace(/-KSA$/i, "-SA");
+                } else if (/-UK$/i.test(cur)) {
+                    fixed = cur.replace(/-UK$/i, "-GB");
+                }
+
+                if (fixed !== cur && fixed !== "" && !shortnameExists(fixed, ids[i])) {
+                    proposals.push({ id: ids[i], from: cur, to: fixed });
+                }
+            }
+
+            return proposals;
+        }
+
+        function maybeRunDataCleanup() {
+            if (config.cleanupDone || countKeys(NBs) === 0) {
+                return;
+            }
+
+            var proposals = proposeShortnameCleanup();
+            var changedCountry = 0;
+            var repairedNames = 0;
+            var id, nb;
+
+            for (id in NBs) {
+                if (NBs.hasOwnProperty(id)) {
+                    nb = NBs[id];
+
+                    if (COUNTRY_FULL_TO_ISO.hasOwnProperty(String(nb.nb_country).toUpperCase())) {
+                        changedCountry++;
+                    }
+
+                    if (isCorruptName(nb.nb_fullname)) {
+                        repairedNames++;
+                    }
+                }
+            }
+
+            if (proposals.length === 0 && changedCountry === 0 && repairedNames === 0) {
+                config.cleanupDone = true;
+                saveConfig();
+                return;
+            }
+
+            var msg = "One-time data cleanup:\n\n";
+
+            if (proposals.length > 0) {
+                msg += "Shortname country codes (KSA->SA, UK->GB):\n";
+
+                for (var i2 = 0; i2 < proposals.length; i2++) {
+                    msg += "  " + proposals[i2].id + ": " + proposals[i2].from + " -> " + proposals[i2].to + "\n";
+                }
+
+                msg += "\n";
+            }
+
+            if (changedCountry > 0) {
+                msg += changedCountry + " country field(s) will be normalized to ISO 3166 codes (e.g. EGYPT -> EG).\n";
+            }
+
+            if (repairedNames > 0) {
+                msg += repairedNames + " corrupted name(s) detected - these will be repaired by the first register sync.\n";
+            }
+
+            msg += "\nApply?";
+
+            if (confirm(msg)) {
+                for (var j = 0; j < proposals.length; j++) {
+                    NBs[proposals[j].id].nb_shortname = proposals[j].to;
+                    log("Cleanup: " + proposals[j].id + " shortname " + proposals[j].from + " -> " + proposals[j].to, "ok");
+                }
+
+                for (var id2 in NBs) {
+                    if (NBs.hasOwnProperty(id2)) {
+                        NBs[id2].nb_country = isoCountry(NBs[id2].nb_country);
+                    }
+                }
+
+                saveData();
+            } else {
+                log("Data cleanup declined by user.", "warn");
+            }
+
+            config.cleanupDone = true;
+            saveConfig();
+        }
+
+        function getList() {
+            var list = [];
+            var filterElem = document.getElementById("searchInput");
+            var filter = "";
+            var id, item, text;
+
+            if (filterElem && typeof filterElem.value === "string") {
+                filter = filterElem.value.toLowerCase();
+            }
+
+            for (id in NBs) {
+                if (NBs.hasOwnProperty(id)) {
+                    item = NBs[id];
+
+                    text = (
+                        id + " " +
+                        item.nb_shortname + " " +
+                        item.nb_fullname + " " +
+                        item.nb_country
+                    ).toLowerCase();
+
+                    if (filter === "" || text.indexOf(filter) >= 0) {
+                        list.push({
+                            id: id,
+                            nb_shortname: item.nb_shortname,
+                            nb_fullname: item.nb_fullname,
+                            nb_country: item.nb_country,
+                            nb_affiliation: item.nb_affiliation,
+                            nb_status_agg: deriveAggregateStatus(item),
+                            nb_active: hasActiveScope(item),
+                            nb_number_gcts: item.nb_number_gcts
+                        });
+                    }
+                }
+            }
+
+            list.sort(function(a, b) {
+                var va, vb;
+
+                if (sortKey === "nb_number_gcts") {
+                    va = parseInt(a.nb_number_gcts, 10) || 0;
+                    vb = parseInt(b.nb_number_gcts, 10) || 0;
+
+                    return sortAsc ? (va - vb) : (vb - va);
+                }
+
+                if (sortKey === "nb_status_agg") {
+                    va = statusRank(a.nb_status_agg);
+                    vb = statusRank(b.nb_status_agg);
+
+                    return sortAsc ? (va - vb) : (vb - va);
+                }
+
+                va = String(a[sortKey]).toLowerCase();
+                vb = String(b[sortKey]).toLowerCase();
+
                 if (va < vb) {
                     return sortAsc ? -1 : 1;
                 }
@@ -50,25 +277,30 @@
                 tr.onclick = makeSelectHandler(item.id);
 
                 td = tr.insertCell(-1);
-                td.style.width = "60px";
+                td.style.width = colWidth("id") + "px";
                 td.appendChild(document.createTextNode(item.id));
 
                 td = tr.insertCell(-1);
-                td.style.width = "120px";
+                td.style.width = colWidth("nb_shortname") + "px";
 
                 shortB = document.createElement("b");
                 shortB.appendChild(document.createTextNode(item.nb_shortname));
                 td.appendChild(shortB);
 
                 td = tr.insertCell(-1);
+                td.style.width = colWidth("nb_fullname") + "px";
                 td.appendChild(document.createTextNode(item.nb_fullname));
 
                 td = tr.insertCell(-1);
-                td.style.width = "45px";
+                td.style.width = colWidth("nb_country") + "px";
                 td.appendChild(document.createTextNode(item.nb_country));
 
                 td = tr.insertCell(-1);
-                td.style.width = "175px";
+                td.style.width = colWidth("nb_affiliation") + "px";
+                td.appendChild(document.createTextNode(item.nb_affiliation || "-"));
+
+                td = tr.insertCell(-1);
+                td.style.width = colWidth("scopes") + "px";
 
                 for (k = 0; k < SCOPE_KEYS.length; k++) {
                     if (nb["nb_scope_" + SCOPE_KEYS[k]]) {
@@ -88,19 +320,19 @@
                 anyScope = false;
 
                 td = tr.insertCell(-1);
-                td.style.width = "95px";
+                td.style.width = colWidth("nb_status_agg") + "px";
 
                 chip = document.createElement("span");
                 chip.className = "chip " + (item.nb_status_agg || "none");
                 chip.appendChild(document.createTextNode(item.nb_status_agg ? STATUS_LABELS[item.nb_status_agg] : "none"));
                 td.appendChild(chip);
 
-                if (item.nb_active) {
+                if (item.nb_active || !(parseInt(item.nb_number_gcts, 10) > 0)) {
                     activeCount++;
                 }
 
                 td = tr.insertCell(-1);
-                td.style.width = "85px";
+                td.style.width = colWidth("nb_number_gcts") + "px";
                 td.appendChild(document.createTextNode(String(item.nb_number_gcts)));
 
                 tbody.appendChild(tr);
@@ -150,6 +382,64 @@
             }
         }
 
+        var EDIT_INPUT_IDS = [
+            "fldId",
+            "fldShort",
+            "fldFull",
+            "fldCountry",
+            "fldAff",
+            "fldGcts"
+        ];
+
+        function isEditInput(el) {
+            var i;
+
+            for (i = 0; i < EDIT_INPUT_IDS.length; i++) {
+                if (el.id === EDIT_INPUT_IDS[i]) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function editorKeydown(ev) {
+            var el, tag, type;
+
+            ev = ev || window.event;
+
+            if (!ev || ev.keyCode !== 13) {
+                return true;
+            }
+
+            el = ev.srcElement || null;
+
+            if (!el) {
+                return true;
+            }
+
+            tag = String(el.tagName || "").toLowerCase();
+
+            if (tag === "input") {
+                type = String(el.type || "text").toLowerCase();
+
+                if (type !== "text") {
+                    return true;
+                }
+            } else if (tag !== "select") {
+                return true;
+            }
+
+            ev.returnValue = false;
+            ev.cancelBubble = true;
+
+            if (tag === "input" && isEditInput(el) && !el.disabled) {
+                saveSelected();
+            }
+
+            return false;
+        }
+
         function attachEditorHandlers() {
             var i, key, cb;
 
@@ -161,6 +451,8 @@
                     cb.onclick = makeScopeHandler(key);
                 }
             }
+
+            document.onkeydown = editorKeydown;
         }
 
         function loadSelectedToForm(id) {
@@ -174,6 +466,7 @@
             document.getElementById("fldShort").value = nb.nb_shortname;
             document.getElementById("fldFull").value = nb.nb_fullname;
             document.getElementById("fldCountry").value = nb.nb_country;
+            document.getElementById("fldAff").value = nb.nb_affiliation || "";
 
             var k, key, prev = "";
 
@@ -275,278 +568,4 @@
                 td.appendChild(document.createTextNode(dateKey));
 
                 td = tr.insertCell(-1);
-                td.style.width = "75px";
-                td.appendChild(document.createTextNode(String(currentValue)));
-
-                td = tr.insertCell(-1);
-
-                if (i < dates.length - 1) {
-                    previousValue = parseInt(timeline[dates[i + 1]], 10) || 0;
-                    difference = currentValue - previousValue;
-
-                    if (difference > 0) {
-                        td.className = "timelineDifferencePositive";
-                        td.appendChild(
-                            document.createTextNode("+" + difference)
-                        );
-                    } else if (difference < 0) {
-                        td.className = "timelineDifferenceNegative";
-                        td.appendChild(
-                            document.createTextNode(String(difference))
-                        );
-                    } else {
-                        td.className = "timelineDifferenceNeutral";
-                        td.appendChild(document.createTextNode("0"));
-                    }
-                } else {
-                    td.className = "timelineDifferenceNeutral";
-                    td.appendChild(document.createTextNode("-"));
-                }
-
-                tbody.appendChild(tr);
-            }
-        }
-
-        function clearForm() {
-            document.getElementById("fldId").value = "";
-            document.getElementById("fldShort").value = "";
-            document.getElementById("fldFull").value = "";
-            document.getElementById("fldCountry").value = "";
-
-            var k, key;
-
-            for (k = 0; k < SCOPE_KEYS.length; k++) {
-                key = SCOPE_KEYS[k];
-                document.getElementById("fld" + key).checked = false;
-                document.getElementById("st" + key).value = "";
-                document.getElementById("st" + key).disabled = true;
-            }
-
-            document.getElementById("fldGcts").value = "0";
-
-            setText("selectedLabel", "Selected NB: none");
-            setText("prevNames", "No previous names recorded.");
-
-            renderTimeline("");
-        }
-
-        function setSidebarEnabled(enabled) {
-            var idsInputs = [
-                "fldId",
-                "fldShort",
-                "fldFull",
-                "fldCountry",
-                "fldtoys",
-                "fldlv",
-                "fldwer",
-                "fldsc",
-                "fldga",
-                "fldmslv",
-                "sttoys",
-                "stlv",
-                "stwer",
-                "stsc",
-                "stga",
-                "stmslv",
-                "fldGcts"
-            ];
-
-            var idsButtons = [
-                "btnSave",
-                "btnDeleteSide",
-                "btnCancel"
-            ];
-
-            var i, el;
-
-            for (i = 0; i < idsInputs.length; i++) {
-                el = document.getElementById(idsInputs[i]);
-
-                if (el) {
-                    el.disabled = !enabled;
-                }
-            }
-
-            for (i = 0; i < idsButtons.length; i++) {
-                el = document.getElementById(idsButtons[i]);
-
-                if (el) {
-                    el.disabled = !enabled;
-                }
-            }
-        }
-
-        function saveSelected() {
-            var oldId = selectedId;
-            var newId = trim(document.getElementById("fldId").value);
-            var oldNb, oldGcts, newGcts, nb, k, key;
-
-            if (!oldId || !NBs[oldId]) {
-                alert("No NB selected.");
-                return;
-            }
-
-            if (!/^\d{4,6}$/.test(newId)) {
-                alert("ID must be 4-6 digits (e.g. 0007).");
-                return;
-            }
-
-            oldNb = NBs[oldId];
-
-            var gctsRaw = trim(document.getElementById("fldGcts").value);
-            var parsedGcts = parseInt(gctsRaw, 10);
-
-            if (gctsRaw === "" || isNaN(parsedGcts) || parsedGcts < 0) {
-                alert("GCTS max must be a non-negative number.");
-                return;
-            }
-
-            newGcts = parsedGcts;
-            oldGcts = parseInt(oldNb.nb_number_gcts, 10) || 0;
-
-            var shortRaw = squash(document.getElementById("fldShort").value);
-
-            if (shortRaw === "") {
-                alert("Short name cannot be empty.");
-                return;
-            }
-
-            nb = {
-                nb_shortname: shortRaw,
-                nb_fullname: squash(document.getElementById("fldFull").value),
-                nb_country: isoCountry(document.getElementById("fldCountry").value),
-                nb_number_gcts: newGcts,
-                nb_number_gcts_timeline: cloneTimeline(oldNb.nb_number_gcts_timeline),
-                nb_previous_names: oldNb.nb_previous_names || [],
-                nb_shortname_manual: oldNb.nb_shortname_manual || (shortRaw !== oldNb.nb_shortname)
-            };
-
-            for (k = 0; k < SCOPE_KEYS.length; k++) {
-                key = SCOPE_KEYS[k];
-                var cb = document.getElementById("fld" + key);
-                var sel = document.getElementById("st" + key);
-
-                nb["nb_scope_" + key] = cb.checked;
-                nb["nb_status_" + key] = cb.checked ? (validStatus(sel.value) || "notified") : "";
-            }
-
-            if (newGcts !== oldGcts) {
-                addTimelineEntry(nb, getDateStamp(), newGcts);
-                log(
-                    "Timeline updated for " + oldId +
-                    ": " + oldGcts + " => " + newGcts,
-                    "ok"
-                );
-            }
-
-            if (newId !== oldId) {
-                if (NBs[newId]) {
-                    alert("ID already exists: " + newId);
-                    return;
-                }
-
-                delete NBs[oldId];
-                NBs[newId] = nb;
-                selectedId = newId;
-
-                if (updatedThisSession[oldId]) {
-                    updatedThisSession[newId] = true;
-                    delete updatedThisSession[oldId];
-                }
-
-                log("NB ID changed from " + oldId + " to " + newId, "warn");
-            } else {
-                NBs[oldId] = nb;
-            }
-
-            saveData();
-            renderTable();
-            loadSelectedToForm(selectedId);
-        }
-
-        function cancelEdit() {
-            selectedId = "";
-
-            clearForm();
-            setSidebarEnabled(false);
-            renderTable();
-        }
-
-        function padId(n) {
-            n = String(n);
-
-            while (n.length < 4) {
-                n = "0" + n;
-            }
-
-            return n;
-        }
-
-        function nextFreeId() {
-            var maxId = 0;
-            var k, n;
-
-            for (k in NBs) {
-                if (NBs.hasOwnProperty(k)) {
-                    n = parseInt(k, 10);
-
-                    if (!isNaN(n) && n > maxId) {
-                        maxId = n;
-                    }
-                }
-            }
-
-            return padId(maxId + 1);
-        }
-
-        function addNewNB() {
-            var id = nextFreeId();
-            var k, key;
-
-            NBs[id] = {
-                nb_shortname: "NEW-" + id,
-                nb_fullname: "",
-                nb_country: "",
-                nb_number_gcts: 0,
-                nb_number_gcts_timeline: {},
-                nb_previous_names: [],
-                nb_shortname_manual: false
-            };
-
-            for (k = 0; k < SCOPE_KEYS.length; k++) {
-                key = SCOPE_KEYS[k];
-                NBs[id]["nb_scope_" + key] = false;
-                NBs[id]["nb_status_" + key] = "";
-            }
-
-            selectedId = id;
-
-            saveData();
-            renderTable();
-            loadSelectedToForm(id);
-            setSidebarEnabled(true);
-
-            log("Added new NB: " + id, "ok");
-        }
-
-        function deleteSelected() {
-            if (!selectedId || !NBs[selectedId]) {
-                alert("No NB selected.");
-                return;
-            }
-
-            if (!confirm("Delete NB " + selectedId + " (" + NBs[selectedId].nb_shortname + ")?")) {
-                return;
-            }
-
-            delete NBs[selectedId];
-            delete updatedThisSession[selectedId];
-
-            log("Deleted NB: " + selectedId, "warn");
-
-            selectedId = "";
-
-            saveData();
-            renderTable();
-
 === END OF PART 03 — CONTINUES IN NEXT PART (this marker MUST be the last line of this chunk) ===

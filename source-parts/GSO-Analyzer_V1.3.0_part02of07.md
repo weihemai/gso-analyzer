@@ -1,22 +1,59 @@
-            stream.Charset = "utf-8";
-            stream.Open();
-            stream.WriteText(String(content));
-            stream.Position = 0;
-            stream.SaveToFile(tmp, 2);
-            stream.Close();
+                    stream.Charset = "unicode";
+                }
+
+                stream.Open();
+                stream.LoadFromFile(path);
+
+                var txt = stream.ReadText(-1);
+
+                stream.Close();
+
+                return txt;
+            } catch (e) {
+                var file = fso.OpenTextFile(path, 1, false, -2);
+                var txt2 = file.ReadAll();
+
+                file.Close();
+
+                return txt2;
+            }
+        }
+
+        function backupFile(path) {
+            try {
+                fso.CopyFile(path, path + ".bak", true);
+            } catch (e) {
+            }
+        }
+
+        function backupDatedDataFile() {
+            try {
+                if (fileExists(dataFile)) {
+                    fso.CopyFile(dataFile, dataFile + ".bak-" + getDateStamp() + "-" + pad(new Date().getHours()) + pad(new Date().getMinutes()) + pad(new Date().getSeconds()), true);
+                }
+            } catch (e) {
+                log("Dated backup failed: " + e.message, "warn");
+            }
+        }
+
+        function writeTextFile(path, content) {
+            var tmp = path + ".tmp";
 
             try {
-                if (fso.FileExists(path)) {
-                    backupFile(path);
-                    fso.DeleteFile(path, true);
-                }
-                fso.MoveFile(tmp, path);
+                var stream = new ActiveXObject("ADODB.Stream");
+
+                stream.Type = 2;
+                stream.Charset = "utf-8";
+                stream.Open();
+                stream.WriteText(String(content));
+                stream.Position = 0;
+                stream.SaveToFile(tmp, 2);
+                stream.Close();
+
+                finalizeTmpFile(tmp, path);
             } catch (e) {
-                if (fso.FileExists(tmp)) {
-                    try { fso.DeleteFile(tmp, true); } catch (e2) {
-                    }
-                }
-                throw e;
+                writeTextFileFallback(path, content);
+                log("ADODB.Stream unavailable (" + e.message + "); wrote " + path + " with the FileSystemObject writer instead." + zoneHint(), "warn");
             }
         }
 
@@ -213,6 +250,42 @@
             return up;
         }
 
+        var AFFILIATION_RULES = [
+            { group: "Government", words: ["MINISTRY", "GOVERNMENT", "AUTHORITY", "MOTABAQAH", "SAUDI SPECIALIZED"] },
+            { group: "TUV Rheinland", words: ["TUV RHEINLAND", "TÜV RHEINLAND"] },
+            { group: "TUV SUD", words: ["TUV SUD", "TUV SUED", "TÜV SÜD"] },
+            { group: "TUV Austria", words: ["TUV AUSTRIA", "TÜV AUSTRIA"] },
+            { group: "TUV NORD", words: ["TUV NORD", "TÜV NORD"] },
+            { group: "TUV", words: ["TUV", "TÜV"] },
+            { group: "DEKRA", words: ["DEKRA"] },
+            { group: "Nemko", words: ["NEMKO"] },
+            { group: "Intertek", words: ["INTERTEK"] },
+            { group: "SGS", words: ["SGS"] },
+            { group: "UL", words: ["UL", "UNDERWRITERS"] },
+            { group: "Cotecna", words: ["COTECNA"] },
+            { group: "Bureau Veritas", words: ["BUREAU VERITAS"] },
+            { group: "Eurofins", words: ["EUROFINS"] },
+            { group: "BSI", words: ["BSI", "BRITISH STANDARDS"] },
+            { group: "IMQ", words: ["IMQ"] }
+        ];
+
+        function guessAffiliation(fullname) {
+            var up = " " + squash(String(fullname || "")).toUpperCase() + " ";
+            var i, j, needle;
+
+            for (i = 0; i < AFFILIATION_RULES.length; i++) {
+                for (j = 0; j < AFFILIATION_RULES[i].words.length; j++) {
+                    needle = " " + AFFILIATION_RULES[i].words[j];
+
+                    if (up.indexOf(needle) >= 0) {
+                        return AFFILIATION_RULES[i].group;
+                    }
+                }
+            }
+
+            return "Independent";
+        }
+
         function normalizeNB(id, obj) {
             if (!obj) {
                 obj = {};
@@ -222,6 +295,7 @@
                 nb_shortname: squash(obj.nb_shortname || ""),
                 nb_fullname: squash(obj.nb_fullname || ""),
                 nb_country: isoCountry(String(obj.nb_country || "")),
+                nb_affiliation: squash(obj.nb_affiliation || guessAffiliation(obj.nb_fullname)),
                 nb_scope_toys: !!obj.nb_scope_toys,
                 nb_scope_lv: !!obj.nb_scope_lv,
                 nb_scope_wer: !!obj.nb_scope_wer,
@@ -240,6 +314,14 @@
                 key = SCOPE_KEYS[k];
                 st = validStatus(obj["nb_status_" + key]);
                 nb["nb_status_" + key] = st;
+
+                if (!st && typeof obj["nb_scope_" + key] === "string") {
+                    st = validStatus(obj["nb_scope_" + key]);
+
+                    if (st) {
+                        nb["nb_status_" + key] = st;
+                    }
+                }
 
                 if (nb["nb_scope_" + key] && !nb["nb_status_" + key]) {
                     nb["nb_status_" + key] = "notified";
@@ -275,6 +357,159 @@
             return "";
         }
 
+        function statusRank(st) {
+            for (var p = 0; p < STATUS_ORDER.length; p++) {
+                if (STATUS_ORDER[p] === st) {
+                    return p;
+                }
+            }
+
+            return 99;
+        }
+
+        function colDef(key) {
+            for (var i = 0; i < COLUMN_DEFS.length; i++) {
+                if (COLUMN_DEFS[i].key === key) {
+                    return COLUMN_DEFS[i];
+                }
+            }
+
+            return null;
+        }
+
+        function colWidth(key) {
+            var cd = colDef(key);
+            var w = parseInt(config.columnWidths[key], 10);
+
+            if (!cd) {
+                return isNaN(w) ? 100 : w;
+            }
+
+            return (!isNaN(w) && w >= cd.min) ? w : cd.def;
+        }
+
+        function setColWidth(key, w) {
+            config.columnWidths[key] = w;
+        }
+
+        function applyColumnWidths() {
+            var theads = document.getElementsByTagName("thead");
+            var ths, i;
+
+            if (!theads.length) {
+                return;
+            }
+
+            ths = theads[0].getElementsByTagName("th");
+
+            for (i = 0; i < ths.length && i < COLUMN_DEFS.length; i++) {
+                ths[i].style.width = colWidth(COLUMN_DEFS[i].key) + "px";
+            }
+        }
+
+        function autoFitColumn(idx) {
+            var tbody = document.getElementById("tableBody");
+            var max = 0;
+            var i, cell, w;
+
+            if (!tbody || !tbody.rows) {
+                return;
+            }
+
+            for (i = 0; i < tbody.rows.length; i++) {
+                cell = tbody.rows[i].cells[idx];
+
+                if (cell) {
+                    w = cell.scrollWidth;
+
+                    if (w > max) {
+                        max = w;
+                    }
+                }
+            }
+
+            if (max <= 0) {
+                return;
+            }
+
+            setColWidth(COLUMN_DEFS[idx].key, Math.min(600, max + 14));
+            applyColumnWidths();
+            saveConfig();
+        }
+
+        function attachColumnResize(th, cd, idx) {
+            function nearEdge(ev) {
+                ev = ev || window.event;
+
+                return (typeof ev.offsetX === "number")
+                    ? (ev.offsetX >= th.offsetWidth - 6)
+                    : false;
+            }
+
+            th.onmousemove = function(ev) {
+                ev = ev || window.event;
+
+                var x = (typeof ev.offsetX === "number") ? ev.offsetX : -1;
+
+                th.style.cursor = (x >= 0 && x >= th.offsetWidth - 6) ? "col-resize" : "pointer";
+            };
+
+            th.onmousedown = function(ev) {
+                ev = ev || window.event;
+
+                if (!nearEdge(ev) || colResizing) {
+                    return;
+                }
+
+                var startX = ev.clientX;
+                var startW = th.offsetWidth;
+
+                colResizing = true;
+
+                document.onmousemove = function(ev2) {
+                    ev2 = ev2 || window.event;
+
+                    setColWidth(cd.key, Math.max(cd.min, startW + ev2.clientX - startX));
+                    applyColumnWidths();
+                };
+
+                document.onmouseup = function() {
+                    document.onmousemove = null;
+                    document.onmouseup = null;
+                    saveConfig();
+
+                    window.setTimeout(function() {
+                        colResizing = false;
+                    }, 0);
+                };
+
+                if (ev.preventDefault) {
+                    ev.preventDefault();
+                } else {
+                    ev.returnValue = false;
+                }
+            };
+
+            th.ondblclick = function() {
+                autoFitColumn(idx);
+            };
+        }
+
+        function setupColumnResize() {
+            var theads = document.getElementsByTagName("thead");
+            var ths, i;
+
+            if (!theads.length) {
+                return;
+            }
+
+            ths = theads[0].getElementsByTagName("th");
+
+            for (i = 0; i < ths.length && i < COLUMN_DEFS.length; i++) {
+                attachColumnResize(ths[i], COLUMN_DEFS[i], i);
+            }
+        }
+
         function loadConfig() {
             try {
                 if (fileExists(configFile)) {
@@ -299,6 +534,32 @@
                         config.cleanupDone = !!obj.cleanupDone;
                     }
 
+                    if (typeof obj.proxy !== "undefined") {
+                        config.proxy = String(obj.proxy || "");
+                    }
+
+                    if (typeof obj.httpEngine !== "undefined") {
+                        var eng = String(obj.httpEngine || "").toLowerCase();
+
+                        if (eng === "auto" || eng === "user" || eng === "server") {
+                            config.httpEngine = eng;
+                        } else {
+                            log("Unknown httpEngine value in config.json: " + eng + " (using \"auto\").", "warn");
+                        }
+                    }
+
+                    if (typeof obj.columnWidths !== "undefined" && obj.columnWidths && typeof obj.columnWidths === "object") {
+                        config.columnWidths = {};
+
+                        for (var ci = 0; ci < COLUMN_DEFS.length; ci++) {
+                            var cwv = parseInt(obj.columnWidths[COLUMN_DEFS[ci].key], 10);
+
+                            if (!isNaN(cwv) && cwv > 0) {
+                                config.columnWidths[COLUMN_DEFS[ci].key] = cwv;
+                            }
+                        }
+                    }
+
                     log("Loaded config.json", "ok");
                 } else {
                     saveConfig();
@@ -315,230 +576,4 @@
 
         function saveConfig() {
             try {
-                writeTextFile(configFile, stringifyJson(config));
-                log("Saved config.json", "ok");
-            } catch (e) {
-                log("Failed to save config.json: " + e.message, "err");
-            }
-        }
-
-        function loadData() {
-            try {
-                if (!fileExists(dataFile)) {
-                    log("data.json not found in app folder.", "warn");
-                    NBs = {};
-                    selectedId = "";
-                    clearForm();
-                    setSidebarEnabled(false);
-                    return;
-                }
-
-                var txt = readTextFile(dataFile);
-                var raw = parseJsonSafe(txt);
-                var clean = {};
-
-                for (var k in raw) {
-                    if (raw.hasOwnProperty(k)) {
-                        clean[k] = normalizeNB(k, raw[k]);
-                    }
-                }
-
-                NBs = clean;
-
-                log("Loaded data.json with " + countKeys(NBs) + " record(s) (schema v2).", "ok");
-
-                selectedId = "";
-                clearForm();
-                setSidebarEnabled(false);
-            } catch (e) {
-                NBs = {};
-                log("Failed to load data.json: " + e.message, "err");
-            }
-        }
-
-        function saveData() {
-            try {
-                writeTextFile(dataFile, stringifyJson(NBs));
-                updateStatus("Data saved");
-                log("Saved data.json", "ok");
-            } catch (e) {
-                log("Failed to save data.json: " + e.message, "err");
-                alert("Failed to save data.json: " + e.message);
-            }
-        }
-
-        function isCorruptName(name) {
-            var n = String(name || "");
-            return trim(n) === "" || n.indexOf("********") >= 0;
-        }
-
-        function shortnameExists(name, excludeId) {
-            for (var id in NBs) {
-                if (NBs.hasOwnProperty(id) && id !== excludeId && NBs[id].nb_shortname === name) {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        function proposeShortnameCleanup() {
-            var proposals = [];
-            var ids = [];
-
-            for (var id in NBs) {
-                if (NBs.hasOwnProperty(id)) {
-                    ids.push(id);
-                }
-            }
-
-            ids.sort();
-
-            for (var i = 0; i < ids.length; i++) {
-                var nb = NBs[ids[i]];
-                var cur = nb.nb_shortname;
-                var fixed = cur;
-
-                if (/-KSA$/i.test(cur)) {
-                    fixed = cur.replace(/-KSA$/i, "-SA");
-                } else if (/-UK$/i.test(cur)) {
-                    fixed = cur.replace(/-UK$/i, "-GB");
-                }
-
-                if (fixed !== cur && fixed !== "" && !shortnameExists(fixed, ids[i])) {
-                    proposals.push({ id: ids[i], from: cur, to: fixed });
-                }
-            }
-
-            return proposals;
-        }
-
-        function maybeRunDataCleanup() {
-            if (config.cleanupDone || countKeys(NBs) === 0) {
-                return;
-            }
-
-            var proposals = proposeShortnameCleanup();
-            var changedCountry = 0;
-            var repairedNames = 0;
-            var id, nb;
-
-            for (id in NBs) {
-                if (NBs.hasOwnProperty(id)) {
-                    nb = NBs[id];
-
-                    if (COUNTRY_FULL_TO_ISO.hasOwnProperty(String(nb.nb_country).toUpperCase())) {
-                        changedCountry++;
-                    }
-
-                    if (isCorruptName(nb.nb_fullname)) {
-                        repairedNames++;
-                    }
-                }
-            }
-
-            if (proposals.length === 0 && changedCountry === 0 && repairedNames === 0) {
-                config.cleanupDone = true;
-                saveConfig();
-                return;
-            }
-
-            var msg = "One-time data cleanup:\n\n";
-
-            if (proposals.length > 0) {
-                msg += "Shortname country codes (KSA->SA, UK->GB):\n";
-
-                for (var i2 = 0; i2 < proposals.length; i2++) {
-                    msg += "  " + proposals[i2].id + ": " + proposals[i2].from + " -> " + proposals[i2].to + "\n";
-                }
-
-                msg += "\n";
-            }
-
-            if (changedCountry > 0) {
-                msg += changedCountry + " country field(s) will be normalized to ISO 3166 codes (e.g. EGYPT -> EG).\n";
-            }
-
-            if (repairedNames > 0) {
-                msg += repairedNames + " corrupted name(s) detected - these will be repaired by the first register sync.\n";
-            }
-
-            msg += "\nApply?";
-
-            if (confirm(msg)) {
-                for (var j = 0; j < proposals.length; j++) {
-                    NBs[proposals[j].id].nb_shortname = proposals[j].to;
-                    log("Cleanup: " + proposals[j].id + " shortname " + proposals[j].from + " -> " + proposals[j].to, "ok");
-                }
-
-                for (var id2 in NBs) {
-                    if (NBs.hasOwnProperty(id2)) {
-                        NBs[id2].nb_country = isoCountry(NBs[id2].nb_country);
-                    }
-                }
-
-                saveData();
-            } else {
-                log("Data cleanup declined by user.", "warn");
-            }
-
-            config.cleanupDone = true;
-            saveConfig();
-        }
-
-        function getList() {
-            var list = [];
-            var filterElem = document.getElementById("searchInput");
-            var filter = "";
-            var id, item, text;
-
-            if (filterElem && typeof filterElem.value === "string") {
-                filter = filterElem.value.toLowerCase();
-            }
-
-            for (id in NBs) {
-                if (NBs.hasOwnProperty(id)) {
-                    item = NBs[id];
-
-                    text = (
-                        id + " " +
-                        item.nb_shortname + " " +
-                        item.nb_fullname + " " +
-                        item.nb_country
-                    ).toLowerCase();
-
-                    if (filter === "" || text.indexOf(filter) >= 0) {
-                        list.push({
-                            id: id,
-                            nb_shortname: item.nb_shortname,
-                            nb_fullname: item.nb_fullname,
-                            nb_country: item.nb_country,
-                            nb_status_agg: deriveAggregateStatus(item),
-                            nb_active: hasActiveScope(item),
-                            nb_number_gcts: item.nb_number_gcts
-                        });
-                    }
-                }
-            }
-
-            list.sort(function(a, b) {
-                var va, vb;
-
-                if (sortKey === "nb_number_gcts") {
-                    va = parseInt(a.nb_number_gcts, 10) || 0;
-                    vb = parseInt(b.nb_number_gcts, 10) || 0;
-
-                    return sortAsc ? (va - vb) : (vb - va);
-                }
-
-                if (sortKey === "nb_status_agg") {
-                    va = STATUS_ORDER.indexOf(a.nb_status_agg) >= 0 ? STATUS_ORDER.indexOf(a.nb_status_agg) : 99;
-                    vb = STATUS_ORDER.indexOf(b.nb_status_agg) >= 0 ? STATUS_ORDER.indexOf(b.nb_status_agg) : 99;
-
-                    return sortAsc ? (va - vb) : (vb - va);
-                }
-
-                va = String(a[sortKey]).toLowerCase();
-                vb = String(b[sortKey]).toLowerCase();
-
 === END OF PART 02 — CONTINUES IN NEXT PART (this marker MUST be the last line of this chunk) ===

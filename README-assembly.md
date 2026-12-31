@@ -1,11 +1,11 @@
-# GSO Analyzer Pro — README / Assembly Instructions (V1.3.0)
+# GSO Analyzer Pro — README / Assembly Instructions (V1.3.1)
 
 ## What is in this library
 
 | Document | Content |
 |---|---|
-| `GSO-Analyzer_V1.3.0_part01of07.md` … `part07of07.md` | The complete HTA application, split into 7 sequential chunks. Parts 1–6 each end with a marker line `=== END OF PART NN … ===` (part 7 ends with `=== END OF PART 07/7 — FILE COMPLETE ===`). |
-| `CHANGELOG.md` | Full V1.3.0 changelog (standalone). |
+| `GSO-Analyzer_V1.3.1_part01of07.md` … `part07of07.md` | The complete HTA application, split into 7 sequential chunks. Parts 1–6 each end with a marker line `=== END OF PART NN … ===` (part 7 ends with `=== END OF PART 07/7 — FILE COMPLETE ===`). |
+| `CHANGELOG.md` | Full V1.3.1 changelog (standalone). |
 | `README-assembly.md` (this file) | How to reassemble and run the app. |
 
 ## Step 1 — Reassemble the HTA file
@@ -15,23 +15,23 @@
 2. Open **PowerShell** in that folder and run:
 
 ```powershell
-Get-ChildItem GSO-Analyzer_V1.3.0_part*of07.md |
+Get-ChildItem GSO-Analyzer_V1.3.1_part*of07.md |
     Sort-Object Name |
     Get-Content -Raw |
     ForEach-Object { $_ -replace "(?m)^=== END OF PART 0\d.*$\r?\n?", "" } |
-    Set-Content -Path GSO-Analyzer_V1.3.0.hta -Encoding UTF8
+    Set-Content -Path GSO-Analyzer_V1.3.1.hta -Encoding UTF8
 ```
 
 This concatenates the parts in order and strips all the `=== END OF PART … ===`
-marker lines. The result must be `GSO-Analyzer_V1.3.0.hta`, ~126 KB, ~3,917 lines long,
+marker lines. The result must be `GSO-Analyzer_V1.3.1.hta`, ~126 KB, ~3,917 lines long,
 ending with `</html>`.
 
 Sanity check:
 
 ```powershell
-(Get-Item GSO-Analyzer_V1.3.0.hta).Length           # expect ~126 KB
-Select-String GSO-Analyzer_V1.3.0.hta "END OF PART" # expect NO matches
-Select-String GSO-Analyzer_V1.3.0.hta "GSO Analyzer Pro V1.3.0"
+(Get-Item GSO-Analyzer_V1.3.1.hta).Length           # expect ~126 KB
+Select-String GSO-Analyzer_V1.3.1.hta "END OF PART" # expect NO matches
+Select-String GSO-Analyzer_V1.3.1.hta "GSO Analyzer Pro V1.3.1"
 ```
 
 If any marker line survived, or a part is missing, the file is incomplete —
@@ -43,9 +43,9 @@ functionally identical in HTML/HTA — no impact on the app.
 
 ## Step 2 — Put it in your project folder
 
-1. Copy `GSO-Analyzer_V1.3.0.hta` into the folder where your current
+1. Copy `GSO-Analyzer_V1.3.1.hta` into the folder where your current
    `GSO-Analyzer_V1.2.1` HTA and its `data.json` / `config.json` live.
-   Keep your old version until you have confirmed V1.3.0 works.
+   Keep your old version until you have confirmed V1.3.1 works.
 2. No changes to `data.json` or `config.json` are required. On first start the app
    migrates the old records automatically (adds per-scope statuses, ISO country
    codes, former-name and manual-shortname tags) and creates a backup of
@@ -57,11 +57,11 @@ functionally identical in HTML/HTA — no impact on the app.
   **Properties** → **Unblock** → OK first. A blocked (Mark-of-the-Web) HTA runs
   in the restricted Internet zone; there `ADODB.Stream` is prohibited and saving
   `config.json` / `data.json` fails with "Safety settings on this computer
-  prohibit accessing a data source on another domain.". V1.3.0 falls back to a
+  prohibit accessing a data source on another domain.". V1.3.1 falls back to a
   FileSystemObject writer in that case, but unblocking restores full
   functionality. Run the HTA from a plain local disk folder (not a network
   share).
-- Double-click `GSO-Analyzer_V1.3.0.hta` in Windows (it runs in the HTA host;
+- Double-click `GSO-Analyzer_V1.3.1.hta` in Windows (it runs in the HTA host;
   if your Windows opens it in a browser instead, right-click → Open with →
   **Microsoft (R) HTML Application host**).
 - First start will:
